@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1B26">
+<title>Painel NFC</title>
+<style>
+:root{--bg:#E9EEF2;--card:#fff;--ink:#0E1B26;--mute:#5A6B7A;--line:#C6D0D9;--acc:#1F5FFF;--on:#fff;--err:#C62828;--ok:#1B7F4B;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0B141C;--card:#13212D;--ink:#E8EEF3;--mute:#8FA2B3;--line:#25384A;--acc:#6C95FF;--on:#0B141C;--err:#FF8A80;--ok:#6FD19A}}
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.6rem;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:1.05rem;margin:28px 0 10px}
+p{margin:0 0 12px}.mute{color:var(--mute);font-size:.92rem}
+label{display:block;font-weight:600;font-size:.9rem;margin:14px 0 6px}
+input,select{width:100%;padding:13px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:13px 16px;background:var(--acc);color:var(--on);cursor:pointer;min-height:48px}
+button.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button.full{width:100%;margin-top:18px}
+button:disabled{opacity:.5;cursor:default}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.panel{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:16px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row b{display:block}
+.row .acts{display:flex;gap:8px}
+.row button{padding:8px 12px;min-height:40px;font-size:.9rem}
+.msg{margin-top:12px;font-size:.92rem;min-height:1.3em}
+.msg.err{color:var(--err)}.msg.ok{color:var(--ok)}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tpl{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:14px 6px;min-height:64px;font-weight:700;text-align:center;overflow-wrap:anywhere}
+.tpl[aria-checked="true"]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.row .sub{font-size:.82rem;color:var(--mute);overflow-wrap:anywhere}
+.row>div:first-child{min-width:0}
+.hide{display:none}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+
+<!-- LOGIN -->
+<section id="login">
+  <h1>Painel NFC</h1>
+  <p class="mute">Os templates e os dados dos clientes ficam no repositório privado. Só as páginas das tags e o painel ficam no público.</p>
+  <div class="panel">
+    <label for="repo">Repositório privado: templates e clientes</label>
+    <input id="repo" placeholder="usuario/nfc-dados" autocapitalize="off" autocomplete="off">
+    <label for="pub">Repositório público: páginas das tags e painel</label>
+    <input id="pub" placeholder="usuario/nfc-paginas" autocapitalize="off" autocomplete="off">
+    <label for="branch">Branch</label>
+    <input id="branch" value="main" autocapitalize="off">
+    <label for="dom">Domínio próprio (opcional)</label>
+    <input id="dom" placeholder="paginas.seudominio.com.br" autocapitalize="off" autocomplete="off">
+    <label for="token">Token do GitHub</label>
+    <input id="token" type="password" placeholder="github_pat_…" autocomplete="off">
+    <details>
+      <summary>PIN de bloqueio neste celular (opcional)</summary>
+      <label for="pin">Criar PIN</label>
+      <input id="pin" type="password" inputmode="numeric" placeholder="4 a 8 dígitos">
+    </details>
+    <button class="full" id="btnLogin">Entrar</button>
+    <div class="msg" id="msgLogin" role="status"></div>
+  </div>
+  <p class="mute" style="margin-top:14px">O token fica salvo só neste aparelho. Use um token com acesso apenas a este repositório (permissão Contents: leitura e escrita).</p>
+</section>
+
+<!-- PIN -->
+<section id="lock" class="hide">
+  <h1>Painel NFC</h1>
+  <p class="mute">Digite seu PIN para continuar.</p>
+  <div class="panel">
+    <label for="pinIn">PIN</label>
+    <input id="pinIn" type="password" inputmode="numeric">
+    <button class="full" id="btnUnlock">Desbloquear</button>
+    <div class="msg err" id="msgLock" role="status"></div>
+  </div>
+  <p style="margin-top:14px"><button class="ghost" id="btnReset">Entrar com outro token</button></p>
+</section>
+
+<!-- CENTRAL -->
+<section id="home" class="hide">
+  <div class="top">
+    <div><h1>Central</h1><p class="mute" id="repoName"></p></div>
+    <button class="ghost" id="btnOut">Sair</button>
+  </div>
+
+  <h2>Template</h2>
+  <div class="tpls" id="tpls" role="radiogroup" aria-label="Template"></div>
+  <p class="mute" id="tplHint" style="margin-top:8px">Escolha o template para um cliente novo. Clientes já cadastrados abrem com o template que já usam.</p>
+
+  <h2>Clientes</h2>
+  <div class="panel" id="clientes"><p class="mute">Carregando…</p></div>
+
+  <h2>Novo cliente</h2>
+  <div class="panel">
+    <label for="cli">Nome do cliente</label>
+    <input id="cli" placeholder="Padaria Central" autocomplete="off">
+    <label for="tag">Endereço da tag (pasta em /t/)</label>
+    <input id="tag" placeholder="padaria-central" autocapitalize="off">
+    <button class="full" id="btnNovo">Criar cliente e editar</button>
+    <div class="msg" id="msgNovo" role="status"></div>
+  </div>
+</section>
+
+</main>
+  
+<script>
+(function(){
+var K='nfcpanel', $=function(i){return document.getElementById(i)};
+var cfg=null, API='https://api.github.com';
+
+function load(){try{return JSON.parse(localStorage.getItem(K))}catch(e){return null}}
+function save(o){try{localStorage.setItem(K,JSON.stringify(o))}catch(e){}}
+function show(id){['login','lock','home'].forEach(function(s){$(s).classList.toggle('hide',s!==id)})}
+function say(id,t,c){var e=$(id);e.textContent=t;e.className='msg'+(c?' '+c:'')}
+function slug(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'')}
+async function sha(s){var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')}
+
+async function gh(path,opt){
+  opt=opt||{};
+  var r=await fetch(API+'/repos/'+(opt.repo||cfg.repo)+path,{method:opt.method||'GET',
+    headers:{'Authorization':'Bearer '+cfg.token,'Accept':'application/vnd.github+json'},
+    body:opt.body?JSON.stringify(opt.body):undefined});
+  if(r.status===404&&opt.soft)return null;
+  if(!r.ok){var j={};try{j=await r.json()}catch(e){}throw new Error(r.status+' '+(j.message||'erro na API'))}
+  return r.json();
+}
+function PUBR(){return cfg.pub||cfg.repo}
+function list(dir,repo){return gh('/contents/'+dir+'?ref='+encodeURIComponent(cfg.branch),{soft:true,repo:repo})}
+
+async function ensureCname(d){
+  var j=await gh('/contents/CNAME?ref='+encodeURIComponent(cfg.branch),{soft:true,repo:PUBR()});
+  if(j&&j.content&&fromB64(j.content).trim()===d)return;
+  var body={message:'Configura domínio próprio',content:btoa(d+'\n'),branch:cfg.branch};
+  if(j&&j.sha)body.sha=j.sha;
+  await gh('/contents/CNAME',{method:'PUT',body:body,repo:PUBR()});
+}
+/* ---- login ---- */
+$('btnLogin').onclick=async function(){
+  var repo=$('repo').value.trim(),pub=$('pub').value.trim()||$('repo').value.trim(),token=$('token').value.trim(),branch=$('branch').value.trim()||'main',pin=$('pin').value.trim(),dom=$('dom').value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!/^[\w.-]+\/[\w.-]+$/.test(pub)){say('msgLogin','Use o formato usuario/nome.','err');return}
+  if(!token){say('msgLogin','Cole o token do GitHub.','err');return}
+  if(pin&&!/^\d{4,8}$/.test(pin)){say('msgLogin','O PIN precisa ter de 4 a 8 dígitos.','err');return}
+  if(dom&&!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(dom)){say('msgLogin','Domínio inválido. Exemplo: paginas.seudominio.com.br','err');return}
+  cfg={repo:repo,pub:pub,token:token,branch:branch,domain:dom};
+  say('msgLogin','Verificando…');
+  try{
+    var r=await gh('');
+    if(!r.permissions||!r.permissions.push){say('msgLogin','Esse token não tem permissão de escrita no repositório privado.','err');return}
+    if(pub!==repo){var r2=await gh('',{repo:pub});if(!r2.permissions||!r2.permissions.push){say('msgLogin','O token não tem escrita no repositório público.','err');return}}
+    if(dom)await ensureCname(dom);
+    save({repo:repo,pub:pub,token:token,branch:branch,domain:dom,pin:pin?await sha(pin):''});
+    openHome();
+  }catch(e){say('msgLogin','Não foi possível entrar: '+e.message,'err')}
+};
+$('btnUnlock').onclick=async function(){
+  var s=load();
+  if(s&&(await sha($('pinIn').value.trim()))===s.pin){cfg=s;openHome()}else say('msgLock','PIN incorreto.','err');
+};
+$('btnReset').onclick=$('btnOut').onclick=function(){try{localStorage.removeItem(K)}catch(e){}cfg=null;show('login')};
+
+/* ---- central ---- */
+var selTpl='';
+function siteBase(){if(cfg.domain)return 'https://'+cfg.domain;var o=PUBR().split('/'),u=o[0].toLowerCase()+'.github.io';return 'https://'+u+(o[1].toLowerCase()===u?'':'/'+o[1])}
+function fromB64(b){var bin=atob(b.replace(/\s/g,'')),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder().decode(u)}
+async function readJson(path){
+  try{var j=await gh('/contents/'+path+'?ref='+encodeURIComponent(cfg.branch),{soft:true});
+  return j&&j.content?JSON.parse(fromB64(j.content)):null}catch(e){return null}
+}
+var metas={};
+async function openHome(){
+  show('home');$('repoName').textContent=cfg.repo+' · '+cfg.branch+(cfg.domain?' · '+cfg.domain:'');
+  var box=$('tpls');box.innerHTML='';
+  try{
+    var t=await list('templates'),dirs=(t||[]).filter(function(x){return x.type==='dir'});
+    if(!dirs.length)box.innerHTML='<p class="mute">Nenhum template em /templates. Cada um precisa de uma pasta com template.html.</p>';
+    dirs.forEach(function(x){
+      var b=document.createElement('button');b.type='button';b.className='tpl';b.setAttribute('role','radio');
+      b.setAttribute('aria-checked','false');b.textContent=x.name;
+      b.onclick=function(){selTpl=x.name;Array.prototype.forEach.call(box.children,function(c){c.setAttribute('aria-checked',c===b?'true':'false')})};
+      box.appendChild(b);
+    });
+  }catch(e){box.innerHTML='';var p=document.createElement('p');p.className='msg err';p.textContent='Erro ao ler templates: '+e.message;box.appendChild(p)}
+  loadClientes();
+}
+function copyText(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).then(function(){return true},function(){return false});
+  return Promise.resolve(false);
+}
+async function loadClientes(){
+  var box=$('clientes');
+  try{
+    var c=await list('clientes'),dirs=(c||[]).filter(function(x){return x.type==='dir'});
+    box.innerHTML='';metas={};
+    if(!dirs.length){box.innerHTML='<p class="mute">Nenhum cliente ainda. Crie o primeiro abaixo.</p>';return}
+    var ms=await Promise.all(dirs.map(function(d){return readJson('clientes/'+d.name+'/cliente.json')}));
+    dirs.forEach(function(d,i){
+      var m=ms[i]||{};metas[d.name]=m;
+      var url=m.tag?siteBase()+'/t/'+m.tag+'/':'';
+      var row=document.createElement('div');row.className='row';
+      var l=document.createElement('div'),b=document.createElement('b');b.textContent=m.cliente||d.name;
+      var sub=document.createElement('span');sub.className='sub';sub.textContent=(m.template||'template')+(url?' · '+url:'');
+      l.appendChild(b);l.appendChild(sub);
+      var acts=document.createElement('div');acts.className='acts';
+      var ed=document.createElement('button');ed.textContent='Editar';
+      ed.onclick=function(){location.href='editor.html#'+encodeURIComponent(d.name)};
+      acts.appendChild(ed);
+      if(url){var cp=document.createElement('button');cp.className='ghost';cp.textContent='Copiar link';
+        cp.onclick=function(){copyText(url).then(function(ok){cp.textContent=ok?'Copiado':'Copie manualmente';setTimeout(function(){cp.textContent='Copiar link'},1800)})};
+        acts.appendChild(cp)}
+      row.appendChild(l);row.appendChild(acts);box.appendChild(row);
+    });
+  }catch(e){box.innerHTML='';var p=document.createElement('p');p.className='msg err';p.textContent='Erro ao ler clientes: '+e.message;box.appendChild(p)}
+}
+
+/* copia pasta inteira (recursivo) usando blobs, serve para fotos também */
+async function copyDir(src,dst,done){
+  var items=await list(src);
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    if(it.type==='dir'){await copyDir(it.path,dst+'/'+it.name,done)}
+    else{
+      var blob=await gh('/git/blobs/'+it.sha);
+      await gh('/contents/'+dst+'/'+it.name,{method:'PUT',body:{message:'Cria '+dst+'/'+it.name,content:blob.content.replace(/\n/g,''),branch:cfg.branch}});
+      done.n++;say('msgNovo','Copiando arquivos… '+done.n);
+    }
+  }
+}
+$('cli').addEventListener('input',function(){var t=$('tag');if(!t.dataset.touched)t.value=slug($('cli').value)});
+$('tag').addEventListener('input',function(){this.dataset.touched='1'});
+$('btnNovo').onclick=async function(){
+  var nome=$('cli').value.trim(),cli=slug(nome),tag=slug($('tag').value||nome);
+  if(!selTpl){say('msgNovo','Escolha um template acima.','err');return}
+  if(!cli){say('msgNovo','Informe o nome do cliente.','err');return}
+  for(var k in metas){if(metas[k]&&metas[k].tag===tag){say('msgNovo','Essa tag já pertence ao cliente '+k+'.','err');return}}
+  var b=$('btnNovo');b.disabled=true;
+  try{
+    if(await list('clientes/'+cli)){say('msgNovo','Já existe um cliente com esse nome.','err');b.disabled=false;return}
+    if(await list('t/'+tag,PUBR())){say('msgNovo','Já existe uma página publicada nessa tag.','err');b.disabled=false;return}
+    var done={n:0};
+    await copyDir('templates/'+selTpl,'clientes/'+cli,done);
+    await gh('/contents/clientes/'+cli+'/cliente.json',{method:'PUT',body:{message:'Registra '+cli,branch:cfg.branch,
+      content:btoa(unescape(encodeURIComponent(JSON.stringify({cliente:nome,template:selTpl,tag:tag,criado:new Date().toISOString()},null,2))))}});
+    location.href='editor.html#'+encodeURIComponent(cli);
+    return;
+  }catch(e){say('msgNovo','Falhou: '+e.message,'err')}
+  b.disabled=false;
+};
+
+/* ---- início ---- */
+var s=load();
+if(s&&s.token){cfg=s;if(s.pin)show('lock');else openHome()}else show('login');
+if('serviceWorker' in navigator&&location.protocol==='https:'){/* PWA: adicione sw.js depois */}
+})();
+</script>
+</body>
+</html>
