@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1B26">
+<title>Editor do cliente</title>
+<style>
+:root{--bg:#E9EEF2;--card:#fff;--ink:#0E1B26;--mute:#5A6B7A;--line:#C6D0D9;--acc:#1F5FFF;--on:#fff;--err:#C62828;--ok:#1B7F4B;box-sizing:border-box}
+@media(prefers-color-scheme:dark){:root{--bg:#0B141C;--card:#13212D;--ink:#E8EEF3;--mute:#8FA2B3;--line:#25384A;--acc:#6C95FF;--on:#0B141C;--err:#FF8A80;--ok:#6FD19A}}
+*{box-sizing:border-box}
+html{color-scheme:light dark;height:100%}
+body{margin:0;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--card);border-bottom:1.5px solid var(--line);flex-wrap:wrap}
+.bar .name{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar a{color:var(--ink);text-decoration:none;font-weight:600;padding:10px 4px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 14px;min-height:44px;background:var(--acc);color:var(--on);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.msg{padding:8px 14px;font-size:.92rem;min-height:2.2em;color:var(--mute)}
+.msg.err{color:var(--err)}.msg.ok{color:var(--ok)}.msg a{color:inherit;font-weight:700;word-break:break-all}
+iframe{flex:1;width:100%;border:0;background:#fff}
+</style>
+</head>
+<body>
+<header class="bar">
+  <a href="index.html">← Central</a>
+  <span class="name" id="nome">Carregando…</span>
+  <button class="ghost" id="bSave" disabled>Salvar</button>
+  <button id="bPub" disabled>Publicar</button>
+</header>
+<div class="msg" id="msg" role="status"></div>
+<iframe id="fr" title="Página do cliente"></iframe>
+
+<script>
+(function(){
+var s=null;try{s=JSON.parse(localStorage.getItem('nfcpanel'))}catch(e){}
+if(!s||!s.token){location.href='index.html';return}
+var cfg=s,API='https://api.github.com',cli=decodeURIComponent(location.hash.slice(1)),meta=null,busy=false;
+if(!cli){location.href='index.html';return}
+var $=function(i){return document.getElementById(i)},fr=$('fr');
+
+function say(t,c){var m=$('msg');m.textContent=t;m.className='msg'+(c?' '+c:'')}
+function lock(v){busy=v;$('bSave').disabled=v;$('bPub').disabled=v}
+
+async function gh(path,opt){
+  opt=opt||{};
+  var r=await fetch(API+'/repos/'+(opt.repo||cfg.repo)+path,{method:opt.method||'GET',
+    headers:{'Authorization':'Bearer '+cfg.token,'Accept':'application/vnd.github+json'},
+    body:opt.body?JSON.stringify(opt.body):undefined});
+  if(r.status===404&&opt.soft)return null;
+  if(!r.ok){var j={};try{j=await r.json()}catch(e){}throw new Error(r.status+' '+(j.message||'erro na API'))}
+  return r.json();
+}
+function b64utf8(str){var b=new TextEncoder().encode(str),r='';for(var i=0;i<b.length;i+=8192)r+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(r)}
+function fromB64(b){var bin=atob(b.replace(/\s/g,'')),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder().decode(u)}
+function PUBR(){return cfg.pub||cfg.repo}
+function ref(){return '?ref='+encodeURIComponent(cfg.branch)}
+async function readText(path){
+  var j=await gh('/contents/'+path+ref(),{soft:true});
+  if(!j)return null;
+  if(j.content&&j.encoding==='base64')return fromB64(j.content);
+  var b=await gh('/git/blobs/'+j.sha);return fromB64(b.content);
+}
+async function putB64(path,b64,msg,repo){
+  var j=await gh('/contents/'+path+ref(),{soft:true,repo:repo});
+  var body={message:msg,content:b64,branch:cfg.branch};
+  if(j&&j.sha)body.sha=j.sha;
+  await gh('/contents/'+path,{method:'PUT',body:body,repo:repo});
+}
+
+/* ---- imagens: reduz antes de salvar/publicar ---- */
+function loadImg(src){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i)};i.onerror=function(){rej(new Error('Imagem inválida'))};i.src=src})}
+async function shrink(src,id){
+  if(!src)return src;
+  var im=await loadImg(src),max=id==='logoImage'?600:1200,W=im.naturalWidth,H=im.naturalHeight;
+  if(src.length<300000&&W<=max&&H<=max)return src;
+  var k=Math.min(1,max/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);
+  var c=document.createElement('canvas');c.width=w;c.height=h;var x=c.getContext('2d');
+  var png=id==='logoImage';
+  if(!png){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
+  x.drawImage(im,0,0,w,h);
+  return png?c.toDataURL('image/png'):c.toDataURL('image/jpeg',.8);
+}
+async function prepare(){
+  var A=fr.contentWindow.AML,d=A.getData(),up={};
+  for(var id in d.images){var n=await shrink(d.images[id],id);d.images[id]=n;up[id]=n}
+  A.apply({images:up});
+  return d;
+}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function siteBase(){if(cfg.domain)return 'https://'+cfg.domain;var o=PUBR().split('/'),u=o[0].toLowerCase()+'.github.io';return 'https://'+u+(o[1].toLowerCase()===u?'':'/'+o[1])}
+
+/* ---- ações ---- */
+async function save(){
+  say('Preparando imagens…');
+  var d=await prepare();
+  say('Salvando…');
+  await putB64('clientes/'+cli+'/dados.json',b64utf8(JSON.stringify(d)),'Salva '+cli);
+  return d;
+}
+async function publish(){
+  var d=await save(),html=fr.contentWindow.AML.publicHtml(),v=Date.now().toString(36),base='t/'+meta.tag+'/',n=0;
+  var ext={jpeg:'jpg',jpg:'jpg',png:'png',webp:'webp',gif:'gif'};
+  for(var id in d.images){
+    var src=d.images[id];if(!src||src.indexOf('data:')!==0)continue;
+    var mime=src.slice(5,src.indexOf(';')).split('/')[1],name='img/'+id+'.'+(ext[mime]||'jpg');
+    n++;say('Enviando imagens… '+n);
+    await putB64(base+name,src.split(',')[1],'Imagem '+id+' de '+meta.tag,PUBR());
+    html=html.split(src).join(name+'?v='+v);
+  }
+  html=html.replace(/<title>[\s\S]*?<\/title>/,'<title>'+esc(meta.cliente||cli)+'</title>');
+  say('Publicando página…');
+  await putB64(base+'index.html',b64utf8(html),'Publica '+meta.tag,PUBR());
+  var m=$('msg'),a=document.createElement('a');a.href=siteBase()+'/'+base;a.target='_blank';a.rel='noopener';a.textContent=a.href;
+  m.className='msg ok';m.textContent='Publicado. A atualização pode levar até 1 minuto: ';m.appendChild(a);
+}
+function run(fn,okText){
+  return function(){
+    if(busy)return;lock(true);
+    fn().then(function(){if(okText)say(okText,'ok')}).catch(function(e){say('Falhou: '+e.message,'err')}).then(function(){lock(false)});
+  };
+}
+$('bSave').onclick=run(save,'Salvo em /clientes/'+cli+'.');
+$('bPub').onclick=run(publish,'');
+
+/* ---- carregamento ---- */
+async function init(){
+  try{
+    var mj=await readText('clientes/'+cli+'/cliente.json');
+    if(!mj)throw new Error('cliente.json não encontrado em /clientes/'+cli);
+    meta=JSON.parse(mj);$('nome').textContent=meta.cliente||cli;document.title=(meta.cliente||cli)+' · Editor';
+    var tpl=await readText('clientes/'+cli+'/template.html');
+    if(!tpl)throw new Error('template.html não encontrado na pasta do cliente. Os templates precisam se chamar template.html.');
+    if(tpl.indexOf('window.AML')<0){
+      var MARK="try{apply(JSON.parse(localStorage.getItem(KEY)||'null'))}catch(e){}";
+      if(tpl.indexOf(MARK)<0)throw new Error('Este template não tem a estrutura mestra esperada.');
+      tpl=tpl.replace(MARK,'window.AML={getData,apply,publicHtml,updateLinks,refreshCampaignPreview:(typeof refreshCampaignPreview==="function"?refreshCampaignPreview:function(){})};');
+    }
+    tpl=tpl.replace('</head>','<style>.btns{display:none!important}</style></head>');
+    fr.onload=async function(){
+      try{
+        var dj=await readText('clientes/'+cli+'/dados.json'),A=fr.contentWindow.AML;
+        if(dj){A.apply(JSON.parse(dj));if(A.refreshCampaignPreview)A.refreshCampaignPreview()}
+        lock(false);say('Toque nos textos e imagens da página para editar. Depois toque em Salvar ou Publicar.');
+      }catch(e){say('Erro ao carregar os dados: '+e.message,'err')}
+    };
+    fr.srcdoc=tpl;
+  }catch(e){say(e.message,'err')}
+}
+init();
+})();
+</script>
+</body>
+</html>
